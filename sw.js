@@ -1,6 +1,6 @@
 // Service worker: makes the app open offline.
 // After changing any app file, bump VERSION so phones pick up the update.
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CACHE = 'habits-' + VERSION;
 const FILES = [
   './',
