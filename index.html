@@ -51,6 +51,29 @@
   .day.slip b { background: transparent; box-shadow: inset 0 0 0 2px var(--danger); }
   .cell.slip { background: transparent; box-shadow: inset 0 0 0 2px var(--danger); color: var(--danger); }
   .check.slip { border-color: var(--danger); }
+  :root { --yellow: #e6c229; --orange: #ec8a2f; }
+  .check.lv-y { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--yellow); }
+  .check.lv-o { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--orange); }
+  .day.lv-y b { box-shadow: inset 0 0 0 3px var(--yellow); }
+  .day.lv-o b { box-shadow: inset 0 0 0 3px var(--orange); }
+  .cell.lv-y { box-shadow: inset 0 0 0 3px var(--yellow); }
+  .cell.lv-o { box-shadow: inset 0 0 0 3px var(--orange); }
+  .mgrid i.lv-y { background: var(--yellow); }
+  .mgrid i.lv-o { background: var(--orange); }
+  .lvtxt.y { color: var(--yellow); } .lvtxt.o { color: var(--orange); } .lvtxt.r { color: var(--danger); }
+  .lvlist { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+  .lvopt { display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; cursor: pointer; }
+  .lvopt.sel { border-color: var(--ink); }
+  .lvopt i { flex: none; width: 22px; height: 22px; border-radius: 50%; }
+  .lvopt.clean i { border: 2px solid var(--muted); }
+  .lvopt.y i { background: var(--yellow); } .lvopt.o i { background: var(--orange); } .lvopt.r i { background: var(--danger); }
+  .lvopt b { display: block; font-size: 15px; } .lvopt small { color: var(--muted); font-size: 12px; }
+  .switch { position: relative; flex: none; width: 46px; height: 28px; }
+  .switch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; z-index: 1; }
+  .switch i { position: absolute; inset: 0; border-radius: 999px; background: var(--empty); border: 1px solid var(--line); transition: background .15s; }
+  .switch i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+  .switch input:checked + i { background: var(--accent); }
+  .switch input:checked + i::after { transform: translateX(18px); background: var(--on-accent); }
   .tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--c);
          border: 1px solid var(--c); border-radius: 6px; padding: 1px 5px; margin-right: 6px; vertical-align: 2px; }
   .hint { font-size: 12px; color: var(--muted); margin: -4px 0 12px; }
@@ -159,14 +182,21 @@ const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const habit = id => state.habits.find(h => h.id === id);
 const isQuit = h => h && h.type === 'quit';
 const marked = (id, k) => !!(state.log[id] && state.log[id][k]);
+// Quit habits: log value 1 = red slip, 'y' / 'o' = yellow / orange warning (still a clean day).
+const LEVELS = { y: 'Yellow', o: 'Orange', r: 'Red' };
+function level(id, k) {
+  const v = state.log[id] && state.log[id][k];
+  return !v ? '' : (v === 'y' || v === 'o') ? v : 'r';
+}
 const fromKey = k => new Date(k + 'T00:00:00');
 function tracked(h, k) { return k <= key(today()) && (!isQuit(h) || k >= h.start); }
 function isDone(id, k) {
   const h = habit(id);
-  if (isQuit(h)) return tracked(h, k) && !marked(id, k);
+  if (isQuit(h)) return tracked(h, k) && level(id, k) !== 'r';
   return marked(id, k);
 }
-function isSlip(id, k) { const h = habit(id); return isQuit(h) && tracked(h, k) && marked(id, k); }
+function isSlip(id, k) { const h = habit(id); return isQuit(h) && tracked(h, k) && level(id, k) === 'r'; }
+function warnLevel(id, k) { const h = habit(id), l = level(id, k); return isQuit(h) && tracked(h, k) && (l === 'y' || l === 'o') ? l : ''; }
 function currentStreak(id) {
   let d = today(), n = 0;
   if (!isDone(id, key(d)) && !isQuit(habit(id))) d = addDays(d, -1); // unticked today doesn't break a build streak
@@ -235,20 +265,28 @@ function importBackup(file) {
 function toggle(id, k) {
   if (!tracked(habit(id), k)) return;
   state.log[id] = state.log[id] || {};
+  const h = habit(id);
+  if (isQuit(h) && h.levels) { openLevelPicker(h, k); return; }
   if (state.log[id][k]) delete state.log[id][k]; else state.log[id][k] = 1;
   save(); render();
 }
-function addHabit(name, color, type, start) {
+function setLevel(id, k, l) {
+  state.log[id] = state.log[id] || {};
+  if (!l) delete state.log[id][k]; else state.log[id][k] = l === 'r' ? 1 : l;
+  save(); render();
+}
+function addHabit(name, color, type, start, levels) {
   const id = 'h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const h = { id, name, color };
-  if (type === 'quit') { h.type = 'quit'; h.start = start; }
+  if (type === 'quit') { h.type = 'quit'; h.start = start; if (levels) h.levels = true; }
   state.habits.push(h);
   save(); render();
 }
-function updateHabit(id, name, color, start) {
+function updateHabit(id, name, color, start, levels) {
   const h = habit(id); if (!h) return;
   h.name = name; h.color = color;
   if (isQuit(h) && start) h.start = start;
+  if (isQuit(h)) { if (levels) h.levels = true; else delete h.levels; }
   save(); render();
 }
 function deleteHabit(id) {
@@ -283,7 +321,14 @@ function render() {
     list.innerHTML = `<div class="empty"><div>🌱</div>No habits yet.<br>Tap <b>+ New habit</b> to build a good one or quit a bad one.</div>`;
     return;
   }
-  const dayClass = (h, k) => [isDone(h.id, k) ? 'on' : '', isSlip(h.id, k) ? 'slip' : '', k === tk ? 'today' : '', tracked(h, k) ? '' : 'off'].join(' ');
+  const dayClass = (h, k) => [isDone(h.id, k) ? 'on' : '', isSlip(h.id, k) ? 'slip' : '', warnLevel(h.id, k) ? 'lv-' + warnLevel(h.id, k) : '', k === tk ? 'today' : '', tracked(h, k) ? '' : 'off'].join(' ');
+  const quitSummary = (h, done, yel, ora, slips) => {
+    const parts = [`${done} clean day${done === 1 ? '' : 's'}`];
+    if (yel) parts.push(`<span class="lvtxt y">${yel} yellow</span>`);
+    if (ora) parts.push(`<span class="lvtxt o">${ora} orange</span>`);
+    if (slips) parts.push(`<span class="lvtxt r">${slips} ${h.levels ? 'red' : 'slip' + (slips === 1 ? '' : 's')}</span>`);
+    return parts.join(' · ');
+  };
   const dayData = (h, k) => tracked(h, k) ? `data-t="${h.id}" data-k="${k}"` : '';
   list.innerHTML = state.habits.map((h, idx) => {
     const quit = isQuit(h), on = isDone(h.id, tk), streak = currentStreak(h.id);
@@ -295,7 +340,9 @@ function render() {
     }
     let meta;
     if (quit) {
-      meta = isSlip(h.id, tk) ? 'Slipped today — tap ✓ to undo'
+      const wl = warnLevel(h.id, tk);
+      meta = isSlip(h.id, tk) ? (h.levels ? 'Red today — tap ✓ to change' : 'Slipped today — tap ✓ to undo')
+        : wl ? `🛡️ ${streak} day${streak === 1 ? '' : 's'} clean · ${LEVELS[wl].toLowerCase()} today`
         : `🛡️ ${streak} day${streak === 1 ? '' : 's'} clean`;
     } else {
       meta = streak ? `🔥 ${streak} day${streak > 1 ? 's' : ''} streak` : 'No streak yet';
@@ -306,10 +353,10 @@ function render() {
       let cal;
       if (view.mode === 'month') {
         const first = new Date(view.y, view.m, 1), days = new Date(view.y, view.m + 1, 0).getDate();
-        let cells = '<div class="cell blank"></div>'.repeat((first.getDay() + 6) % 7), done = 0, slips = 0;
+        let cells = '<div class="cell blank"></div>'.repeat((first.getDay() + 6) % 7), done = 0, slips = 0, yel = 0, ora = 0;
         for (let i = 1; i <= days; i++) {
           const d = new Date(view.y, view.m, i), k = key(d);
-          if (isDone(h.id, k)) done++; if (isSlip(h.id, k)) slips++;
+          if (isDone(h.id, k)) done++; if (isSlip(h.id, k)) slips++; if (warnLevel(h.id, k) === 'y') yel++; if (warnLevel(h.id, k) === 'o') ora++;
           cells += `<div class="cell ${dayClass(h, k)} ${d > t ? 'future' : ''}" ${dayData(h, k)}>${i}</div>`;
         }
         const atEnd = view.y > ty || (view.y === ty && view.m >= tm);
@@ -317,16 +364,16 @@ function render() {
             <button class="nav" data-nav="-1" aria-label="Previous month">‹</button>
             <button class="caltitle" data-mode="year">${first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</button>
             <button class="nav" data-nav="1" ${atEnd ? 'disabled' : ''} aria-label="Next month">›</button></div>
-          <div class="calsum">${quit ? `${done} clean day${done === 1 ? '' : 's'}${slips ? ` · ${slips} slip${slips === 1 ? '' : 's'}` : ''}` : `${done} day${done === 1 ? '' : 's'} done`}</div>
+          <div class="calsum">${quit ? quitSummary(h, done, yel, ora, slips) : `${done} day${done === 1 ? '' : 's'} done`}</div>
           <div class="grid">${WEEKDAYS.map(w => `<div class="wd">${w}</div>`).join('')}${cells}</div>`;
       } else {
-        let months = '', done = 0, slips = 0;
+        let months = '', done = 0, slips = 0, yel = 0, ora = 0;
         for (let m = 0; m < 12; m++) {
           const first = new Date(view.y, m, 1), days = new Date(view.y, m + 1, 0).getDate();
           let cells = '<i></i>'.repeat((first.getDay() + 6) % 7);
           for (let i = 1; i <= days; i++) {
             const d = new Date(view.y, m, i), k = key(d);
-            if (isDone(h.id, k)) done++; if (isSlip(h.id, k)) slips++;
+            if (isDone(h.id, k)) done++; if (isSlip(h.id, k)) slips++; if (warnLevel(h.id, k) === 'y') yel++; if (warnLevel(h.id, k) === 'o') ora++;
             cells += `<i class="${dayClass(h, k)} ${d > t ? 'future' : ''}"></i>`;
           }
           const future = view.y > ty || (view.y === ty && m > tm);
@@ -337,7 +384,7 @@ function render() {
             <button class="nav" data-nav="-1" aria-label="Previous year">‹</button>
             <button class="caltitle" data-mode="month">${view.y}</button>
             <button class="nav" data-nav="1" ${view.y >= ty ? 'disabled' : ''} aria-label="Next year">›</button></div>
-          <div class="calsum">${quit ? `${done} clean day${done === 1 ? '' : 's'}${slips ? ` · ${slips} slip${slips === 1 ? '' : 's'}` : ''}` : `${done} day${done === 1 ? '' : 's'} done`} in ${view.y}</div>
+          <div class="calsum">${quit ? quitSummary(h, done, yel, ora, slips) : `${done} day${done === 1 ? '' : 's'} done`} in ${view.y}</div>
           <div class="year">${months}</div>`;
       }
       const tabs = `<div class="seg small">
@@ -350,7 +397,7 @@ function render() {
           <div class="stat"><strong>${bestStreak(h.id)}</strong><small>${quit ? 'Longest clean' : 'Best streak'}</small></div>
           <div class="stat"><strong>${last30(h.id)}%</strong><small>${quit ? 'Clean, last 30 days' : 'Last 30 days'}</small></div>
         </div>
-        ${quit ? `<div class="hint">Quitting since ${fromKey(h.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}. Every day counts as clean unless you tap it to mark a slip.</div>` : ''}
+        ${quit ? `<div class="hint">Quitting since ${fromKey(h.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}. ${h.levels ? 'Every day counts as clean. Tap a day to set a level: yellow and orange are warnings, only red counts as a slip.' : 'Every day counts as clean unless you tap it to mark a slip.'}</div>` : ''}
         ${tabs}${cal}
         <div class="actions">
           <button class="txt" data-edit="${h.id}">Edit</button>
@@ -362,7 +409,7 @@ function render() {
     }
     return `<div class="habit" style="--c:${esc(h.color)}">
       <div class="row">
-        <button class="check ${on ? 'on' : ''} ${isSlip(h.id, tk) ? 'slip' : ''}" ${dayData(h, tk)} aria-label="${quit ? (on ? 'Mark a slip today for ' : 'Undo slip today for ') : 'Mark done today: '}${esc(h.name)}">${checkSvg}</button>
+        <button class="check ${on ? 'on' : ''} ${isSlip(h.id, tk) ? 'slip' : ''} ${warnLevel(h.id, tk) ? 'lv-' + warnLevel(h.id, tk) : ''}" ${dayData(h, tk)} aria-label="${quit ? (h.levels ? 'Set today’s level for ' : on ? 'Mark a slip today for ' : 'Undo slip today for ') : 'Mark done today: '}${esc(h.name)}">${checkSvg}</button>
         <div class="info" data-x="${h.id}">
           <div class="name">${quit ? '<span class="tag">Quit</span>' : ''}${esc(h.name)}</div>
           <div class="meta">${meta}</div>
@@ -387,17 +434,22 @@ function openForm(h) {
     <input id="nm" maxlength="60" value="${h ? esc(h.name) : ''}" autocomplete="off">
     <label class="since" id="sinceRow" style="display:${type === 'quit' ? 'flex' : 'none'}">Quitting since
       <input type="date" id="since" max="${tk}" value="${h && isQuit(h) ? h.start : tk}"></label>
+    <label class="since" id="levelsRow">Slip levels (yellow, orange, red)
+      <span class="switch"><input type="checkbox" id="levels" ${h && h.levels ? 'checked' : ''}><i></i></span></label>
     <p class="formhint" id="fh"></p>
     <div class="colors">${COLORS.map(c => `<div class="swatch ${c === color ? 'sel' : ''}" data-c="${c}" style="background:${c}"></div>`).join('')}</div>
     <div class="btns"><button type="button" id="cancel">Cancel</button><button class="primary" type="submit">${h ? 'Save' : 'Add'}</button></div></form>`;
   sheetBg.classList.add('open');
-  const nm = document.getElementById('nm'), since = document.getElementById('since');
+  const nm = document.getElementById('nm'), since = document.getElementById('since'), lv = document.getElementById('levels');
   const syncType = () => {
     nm.placeholder = type === 'quit' ? 'e.g. No smoking' : 'e.g. Read 20 minutes';
     document.getElementById('sinceRow').style.display = type === 'quit' ? 'flex' : 'none';
-    document.getElementById('fh').textContent = type === 'quit'
-      ? 'Each day is checked automatically. Tap a day only if you slipped.' : 'Tap the check each day you do it.';
+    document.getElementById('levelsRow').style.display = type === 'quit' ? 'flex' : 'none';
+    document.getElementById('fh').textContent = type !== 'quit' ? 'Tap the check each day you do it.'
+      : lv.checked ? 'Each day is checked automatically. Tap a day to mark it yellow or orange (a warning, still clean) or red (a slip).'
+      : 'Each day is checked automatically. Tap a day only if you slipped.';
   };
+  lv.onchange = syncType;
   syncType();
   setTimeout(() => nm.focus(), 50);
   const seg = document.getElementById('seg');
@@ -413,7 +465,7 @@ function openForm(h) {
     const name = nm.value.trim(); if (!name) { nm.focus(); return; }
     let start = /^\d{4}-\d{2}-\d{2}$/.test(since.value) ? since.value : tk;
     if (start > tk) start = tk;
-    h ? updateHabit(h.id, name, color, start) : addHabit(name, color, type, start);
+    h ? updateHabit(h.id, name, color, start, lv.checked) : addHabit(name, color, type, start, lv.checked);
     closeSheet();
   };
 }
@@ -423,6 +475,23 @@ function openConfirm(title, text, okLabel, onOk, danger = true) {
   sheetBg.classList.add('open');
   document.getElementById('cancel').onclick = closeSheet;
   document.getElementById('ok').onclick = () => { closeSheet(); onOk(); };
+}
+function openLevelPicker(h, k) {
+  const cur = level(h.id, k);
+  const opt = (l, label, sub) => `<button class="lvopt ${l || 'clean'} ${cur === l ? 'sel' : ''}" data-l="${l}">
+    <i></i><span><b>${label}</b><small>${sub}</small></span></button>`;
+  sheet.innerHTML = `<h2>${esc(h.name)}</h2>
+    <p>${fromKey(k).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+    <div class="lvlist">
+      ${opt('', 'Clean', 'No trouble')}
+      ${opt('y', 'Yellow', 'Warning — still a clean day')}
+      ${opt('o', 'Orange', 'Close call — still a clean day')}
+      ${opt('r', 'Red', 'Slip — breaks the streak')}
+    </div>
+    <div class="btns"><button id="cancel">Cancel</button></div>`;
+  sheetBg.classList.add('open');
+  document.getElementById('cancel').onclick = closeSheet;
+  sheet.querySelectorAll('.lvopt').forEach(b => b.onclick = () => { closeSheet(); setLevel(h.id, k, b.dataset.l); });
 }
 function openMessage(title, text) {
   sheet.innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="btns"><button class="primary" id="ok">OK</button></div>`;
